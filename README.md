@@ -2,7 +2,7 @@
 
 > 在 Minecraft 里用**音符盒**演奏你的歌单 —— NBS / MIDI 歌曲播放、频谱可视化、88 键钢琴、歌词同步、导入导出一条龙。
 
-**本仓库**是 [SQL-MC/DJP-2.x](https://github.com/SQL-MC/DJP-2.x) 在 **Minecraft 26.3 / Fabric** 上的可编译版本，修复了原仓库的构建问题，并**重排了主界面布局**（不再拥挤、不再互相遮挡）。
+**本仓库**是 [SQL-MC/DJP-2.x](https://github.com/SQL-MC/DJP-2.x) 在 **Minecraft 26.3 / Fabric** 上的可编译版本：修复构建问题、**同步上游 2.10.1 的全部修复**，并新增**一键生成投影**。
 
 ![游戏内界面](assets/screenshot-ui-v3.png)
 
@@ -27,7 +27,8 @@
 
 | 版本 | 状态 | 说明 |
 |---|---|---|
-| **2.9.4** | ✅ **推荐使用** | 平面舞台投影 + **移除了非原版物品**（纯净原版体验） |
+| **2.10.1** | ✅ **推荐使用** | 同步上游 2.10.1（歌曲保存 / NBS 编辑器 / 自定义音色保存等修复）；GUI 采用作者新版布局，**导入 MIDI 路径提示在按钮正下方**；保留生成投影 |
+| 2.9.4 | ✅ 可用 | 平面舞台投影 + **移除了非原版物品**（纯净原版体验） |
 | 2.9.3 | ⚠️ 旧版 | 平面舞台投影（但含非原版的「唱片机投影器」物品） |
 | 2.9.2 | ❌ **已废弃**（Release 已删除） | 3D 球壳投影布局有问题，很多音符盒被挡住/够不到，请勿使用 |
 | 2.9.1 | ⚠️ 旧版 | 只有构建修复 + 界面重排，没有投影功能 |
@@ -127,7 +128,7 @@
 
 1. 安装 **Fabric Loader**（≥ 0.19.5）与 **Fabric API**
 2. 安装 **Cloth Config**（必需），可选装 **ModMenu**（配置入口）、**PianoLib**（钢琴采样）
-3. 把 `disc_jockey_plus-2.9.4.jar` 丢进 `mods/`
+3. 把 `disc_jockey_plus-2.10.1.jar` 丢进 `mods/`
 4. 进游戏按 `J` 打开界面，选歌 → 播放
 5. 首次启动会生成 `config/disc_jockey/`，把 `.nbs` 歌曲放进去（或用界面里的「下载 NBS」）
 
@@ -145,7 +146,7 @@
 
 ```bash
 ./gradlew build
-# 产物：build/libs/disc_jockey_plus-2.9.4.jar
+# 产物：build/libs/disc_jockey_plus-2.10.1.jar
 ```
 
 > ⚠️ `gradle.properties` 里的 `org.gradle.java.home` 指向 JDK 25 的安装路径，**请按你自己机器修改**（或删掉该行、用 `JAVA_HOME`）。
@@ -163,16 +164,10 @@
   **说明**：DJP 对 PianoLib 全部是**运行时反射调用**，没有任何编译期 import，所以编译不需要该 jar，
   运行时把 PianoLib 一起装进 mods 即可。
 
-### 2. 界面重排（`DiscJockeyScreen`，v2 布局）
-- **顶部**：左侧「编辑」+ 右侧四个等宽控件（全局播放 / 变调 / 变速 / 导入 MIDI），统一 20px 高、6px 间距；
-  原来压在歌单上的 MIDI 路径文字移到按钮下方居中
-- **左侧播放器面板**：状态 → 歌名 → 曲名/作者卡片 → 进度条 → ⏸⏹ → 歌词行，逐行分层，**不再互相重叠**
-- **底部两排按钮**：导出/设置/样式/刷新 一排，播放/预览/音符盒/钢琴/生成投影 一排，统一宽度与间距，不再挤在一起
-- **歌单**：左右两栏 44% : 56%，列表占满右栏，搜索框贴右栏底部
-- **频谱**：从屏幕底边移进左侧面板下方区域，五种样式都不会溢出面板
-- 布局按 1280×800（GUI Scale 2）设计，同时用屏幕比例计算，1080p / 2K 全屏也保持间距
-
-![新布局示意](assets/layout-v2-preview.png)
+### 2. 同步上游 2.10.1（v2.10.1）
+- 合并上游 2.10.1 全部改动：**歌曲保存错误修复**、**NBS 编辑器修复**、**自定义音色无法保存修复**、**红石轨导出**、**新图标 GUI**
+- 主界面采用作者的新版布局；**「导入 MIDI」的路径提示回到按钮正下方**（此前误放在「全局播放」下方，感谢原作者 SQL_Minecraft 指正）
+- 保留本仓库的「生成投影」按钮（底部，位于导出 WAV 右侧）
 
 ### 4. 移除非原版物品（v2.9.4）
 - 删除上游自带的 **「唱片机投影器」（`jukebox_projector`）** 物品：`JukeboxProjectorItem` 类、物品注册、创造页标签 `DiscJockeyCreativeTab`、配方、模型/贴图，以及 40 个语言文件里的对应词条
@@ -191,7 +186,7 @@
 
 - 本项目沿用上游 **MIT** 许可证，见 [LICENSE](LICENSE)
 - 原始作者：**SQL_MC**、**SRomanceS**（coders）、**SemmieDev**、**EnderKill98**（contributors）
-- 本仓库维护：**Cetacea** —— 26.3 构建修复 + 界面重排
+- 本仓库维护：**Cetacea** —— 26.3 构建修复 + 投影生成
 - 钢琴采样库：[PianoLib](https://github.com/SQL-MC/PianoLib)（CC0）
 - 上游项目：[Disc Jockey Plus](https://modrinth.com/mod/disc-jockey-plus) / [GitHub](https://github.com/SQL-MC/DJP-2.x)
 
@@ -205,7 +200,7 @@
 
 This fork is a rebuild of [SQL-MC/DJP-2.x](https://github.com/SQL-MC/DJP-2.x) that:
 1. fixes the hardcoded JDK path and the local PianoLib jar dependency (it is only used via reflection at runtime),
-2. **redesigns the main screen layout** into a clean two-column UI with two tidy button rows, no more overlapping widgets,
+2. **syncs upstream 2.10.1** (song-save fix, NBS editor fixes, custom-tone save fix, redstone-track export, new GUI),
 3. **adds schematic export** (`SchematicExporter` / `/discjockey schematic`): builds the note-block machine a song needs (instrument blocks under each note block, correct pitches) within vanilla reach, ready to print with litematica-printer.
 
 Requirements: Fabric Loader ≥ 0.19.5, Fabric API, Cloth Config; optional: ModMenu, PianoLib.

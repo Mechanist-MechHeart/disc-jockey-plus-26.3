@@ -1,7 +1,13 @@
 package semmiedev.disc_jockey.gui.screen;
+// DJ_GUI23
+// DJ_GUI21
+// DJ_GUI19
+// DJ_GUI18
+// DJ_GUI16
+// DJ_GUI15
+// DJ_GUI9
 
 import semmiedev.disc_jockey.gui.screen.spectrum.SpectrumRendererManager;
-import me.shedaniel.autoconfig.AutoConfigClient;
 import java.nio.file.StandardCopyOption;   
 import java.nio.file.StandardOpenOption;
 import java.util.stream.Stream;            
@@ -86,7 +92,7 @@ public class DiscJockeyScreen extends Screen {
 
             if (nbsFiles.isEmpty()) {
                 minecraft.execute(() -> minecraft.gui.chatListener().handleSystemMessage(
-                        Component.literal("§c[DiscJockey] GitHub 仓库未找到 .nbs 文件"), false));
+                        Component.translatable("disc_jockey.lit.387ed4b252"), false));
                 return;
             }
 
@@ -263,6 +269,7 @@ public class DiscJockeyScreen extends Screen {
     private static Thread globalPlayThread = null;
     /** 正在广播的歌曲名（跨界面实例保留，重新打开界面时用于提示） */
     private static String globalPlaySongName = null;
+    private static volatile Song globalPlaySong = null;
 
     // ==================== 全局播放频谱（自算 + 推送官方双路） ====================
     //
@@ -313,9 +320,12 @@ public class DiscJockeyScreen extends Screen {
     private static final Object LEVEL_LOCK = new Object();
 
     private SongListWidget songListWidget;
-    // ---------- 统一布局（init() 里计算，其它地方复用） ----------
-    private int uiLeft = 12, uiTop = 42, uiRow1Y = 0, uiRow2Y = 0;
-    private int uiLeftW = 300, uiRightX = 0, uiRightW = 200, uiMainBottom = 0, uiTopRightX = 0;
+    private Button exportMidiButton, exportWavButton, downloadNbsButton, editButton, pianoButton, importMidiButton;
+    private volatile boolean djWavBusy263 = false;
+    private Button djLyricsBtn263;
+    private Button djToolsBtn263;
+    private boolean djLyricsOpen263 = false;
+    private boolean djToolsOpen263 = true;
     private Button playButton, previewButton;
     private boolean shouldFilter;
     private String query = "";
@@ -334,7 +344,7 @@ public class DiscJockeyScreen extends Screen {
         Song playing = Main.SONG_PLAYER.song;
         if (playing == null || playing.lyrics == null) {
             this.minecraft.gui.chatListener().handleSystemMessage(
-                    Component.literal("§c[DiscJockey] 当前歌曲无歌词"), false);
+                    Component.translatable("disc_jockey.lit.270010db7c"), false);
             return;
         }
         long newOffset = playing.lyrics.offsetMillis() + delta;
@@ -343,7 +353,7 @@ public class DiscJockeyScreen extends Screen {
         } catch (IOException e) {
             Main.LOGGER.warn("[DJ] 歌词偏移写入失败：{}", e.getMessage());
             this.minecraft.gui.chatListener().handleSystemMessage(
-                    Component.literal("§c[DiscJockey] 歌词偏移保存失败"), false);
+                    Component.translatable("disc_jockey.lit.a5dce73134"), false);
             return;
         }
         saveConfig();
@@ -381,28 +391,15 @@ public class DiscJockeyScreen extends Screen {
     protected void init() {
         shouldFilter = true;
 
-        // ==================== 统一布局 ====================
-        final int M = 12, GAP = 6, BH = 20;
-        this.uiLeft = M;
-        this.uiTop = M + BH + 10;                    // 顶栏下方（42）
-        this.uiRow2Y = this.height - M - BH;         // 最底排
-        this.uiRow1Y = uiRow2Y - GAP - BH;           // 倒数第二排
-        this.uiMainBottom = uiRow1Y - 10;            // 主区域底线
-        this.uiLeftW = Math.max(300, (int) ((this.width - 2 * M - GAP) * 0.44));
-        this.uiRightX = uiLeft + uiLeftW + GAP;
-        this.uiRightW = Math.max(220, this.width - M - uiRightX);
-        this.uiTopRightX = this.width - M - 354;     // 右上角 4 个按钮的起点
-
-        int listH = uiMainBottom - BH - 8 - uiTop;
-        songListWidget = new SongListWidget(minecraft, uiRightW, listH, uiTop, 20);
-        songListWidget.setX(uiRightX);
+        songListWidget = new SongListWidget(minecraft, width / 2 - 10, height - 64 - 32, 32, 20);
+        songListWidget.setX(width / 2);
         addRenderableWidget(songListWidget);
 
         for (Song song : SongLoader.SONGS) {
             if (song.entry != null) {
                 song.entry.songListWidget = songListWidget;
                 if (song.entry.selected) {
-                    songListWidget.setSelected(song.entry);
+                    song.entry.selected = false;
                 }
             }
         }
@@ -419,11 +416,11 @@ public class DiscJockeyScreen extends Screen {
             if (minecraft.gameMode != null
                     && minecraft.gameMode.getPlayerMode() == net.minecraft.world.level.GameType.CREATIVE) {
                 minecraft.gui.chatListener().handleSystemMessage(
-                        Component.literal("§c[DiscJockey] 创造模式无法播放，请切换到生存模式"), false);
+                        Component.translatable("disc_jockey.lit.82c56c972a"), false);
                 return;
             }
             Main.SONG_PLAYER.start(e.song);
-        }).bounds(uiLeft, uiRow2Y, 110, 20).build();
+        }).bounds((width / 4 * 3) - 160, height - 61, 100, 20).build();
         addRenderableWidget(playButton);
 
         previewButton = Button.builder(PREVIEW, b -> {
@@ -432,7 +429,7 @@ public class DiscJockeyScreen extends Screen {
                 SongListWidget.SongEntry e = songListWidget.getSelected();
                 if (e != null) Main.PREVIEWER.start(e.song);
             }
-        }).bounds(uiLeft + 116, uiRow2Y, 110, 20).build();
+        }).bounds((width / 4 * 3) - 50, height - 61, 100, 20).build();
         addRenderableWidget(previewButton);
 
         addRenderableWidget(Button.builder(
@@ -440,7 +437,7 @@ public class DiscJockeyScreen extends Screen {
                 b -> minecraft.execute(() -> {
                     if (minecraft.player == null || minecraft.level == null) {
                         minecraft.gui.chatListener().handleSystemMessage(
-                                Component.literal("§c[DiscJockey] player/level 尚未就绪"),
+                                Component.translatable("disc_jockey.lit.aedc860d93"),
                                 false
                         );
                         return;
@@ -483,13 +480,13 @@ public class DiscJockeyScreen extends Screen {
                         }
                     }
                 })
-        ).bounds(uiLeft + 232, uiRow2Y, 110, 20).build());
+        ).bounds((width / 4 * 3) + 60, height - 61, 100, 20).build());
 
         EditBox searchBar = new EditBox(
                 font,
-                uiRightX,
-                uiMainBottom - 20,
-                uiRightW,
+                (width / 4 * 3) - 75,
+                height - 31,
+                150,
                 20,
                 Component.empty()
         );
@@ -504,28 +501,33 @@ public class DiscJockeyScreen extends Screen {
         });
         addRenderableWidget(searchBar);
 
-        songState = new StringWidget(uiLeft + 12, uiTop + 8, uiLeftW - 24, 20, Component.empty(), this.font);
+        songState = new StringWidget(10, 32, width / 2 - 20, 20, Component.empty(), this.font);
         addRenderableWidget(songState);
 
-        songTitle = new StringWidget(uiLeft + 12, uiTop + 30, uiLeftW - 24, 20, Component.empty(), this.font);
+        songTitle = new StringWidget(10, 32 + 20, width / 2 - 20, 20, Component.empty(), this.font);
         addRenderableWidget(songTitle);
 
-        timeBar = new SongTimeSliderWidget(uiLeft + 12, uiTop + 100, uiLeftW - 24, 26);
+        timeBar = new SongTimeSliderWidget(10, 32 + 20 + 20, width / 2 - 20, 30);
         addRenderableWidget(timeBar);
 
         playPauseButton = CycleButton.<Boolean>builder(
-                v -> Component.literal(v ? "⏸" : "▶"),
+                v -> Component.translatable(v ? "disc_jockey.lit.c623fcd0df" : "disc_jockey.lit.dff521d468"),
                 Main.SONG_PLAYER.running
         )
                 .displayOnlyValue()
                 .withValues(true, false)
                 .create(
-                        (uiLeft + uiLeftW / 2 - 26),
-                        uiTop + 134,
-                        22,
+                        (width / 4) - 25,
+                        32 + 20 + 20 + 30 + 5,
+                        20,
                         20,
                         Component.empty(),
                         (b, v) -> {
+                            Song djPv = Main.PREVIEWER.getInstance().getSong();
+                            if (djPv != null && songNoteCount(djPv) > 0) {
+                                if (v) Main.PREVIEWER.resume(); else Main.PREVIEWER.pause();
+                                return;
+                            }
                             if (v && Main.SONG_PLAYER.song != null && Main.SONG_PLAYER.didSongReachEnd)
                                 Main.SONG_PLAYER.start(Main.SONG_PLAYER.song);
                             else Main.SONG_PLAYER.running = v;
@@ -533,14 +535,20 @@ public class DiscJockeyScreen extends Screen {
                 );
         addRenderableWidget(playPauseButton);
 
-        stopButton = Button.builder(Component.literal("⏹"), b -> Main.SONG_PLAYER.stop())
-                .pos(uiLeft + uiLeftW / 2 + 2, uiTop + 134)
-                .size(22, 20)
+        stopButton = Button.builder(Component.translatable("disc_jockey.screen.stop.icon"), b -> {
+                    if (songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0) {
+                        Main.PREVIEWER.stop();
+                        return;
+                    }
+                    Main.SONG_PLAYER.stop();
+                })
+                .pos((width / 4) + 5, 32 + 20 + 20 + 30 + 5)
+                .size(20, 20)
                 .build();
         addRenderableWidget(stopButton);
 
-        int lx = uiLeft + 12;
-        int ly = uiTop + 166;
+        int lx = 10;
+        int ly = 32 + 20 + 20 + 30 + 5 + 24;
 
         
         lyricsToggleButton = CycleButton.onOffBuilder(Main.config.lyricsChatOutput)
@@ -554,6 +562,13 @@ public class DiscJockeyScreen extends Screen {
         lyricsToggleButton.setTooltip(Tooltip.create(
                 Component.translatable(Main.MOD_ID + ".screen.lyrics.tooltip")));
         addRenderableWidget(lyricsToggleButton);
+        djLyricsBtn263 = Button.builder(Component.translatable("disc_jockey.screen.lyrics.panel.closed"), b -> { djLyricsOpen263 = !djLyricsOpen263; djFold263(); })
+                .bounds(10, 32 + 20 + 20 + 30 + 5 + 24 - 22, 60, 20).build();
+        addRenderableWidget(djLyricsBtn263);
+        djToolsBtn263 = Button.builder(Component.translatable("disc_jockey.screen.tools.panel.open"), b -> { djToolsOpen263 = !djToolsOpen263; djFold263(); })
+                .bounds(75, 5, 60, 20).build();
+        addRenderableWidget(djToolsBtn263);
+        djFold263();
 
         // 公屏 / 私聊（通用 builder 绕过 booleanBuilder 重载歧义）
         lyricsOutputButton = CycleButton.<Boolean>builder(
@@ -572,7 +587,7 @@ public class DiscJockeyScreen extends Screen {
 
         
         lyricsOffsetMinusButton = Button.builder(
-                        Component.literal("-"),
+                        Component.translatable("disc_jockey.lit.336d5ebc54"),
                         b -> adjustLyricsOffset(-500))
                 .bounds(lx + 140, ly, 18, 18).build();
         addRenderableWidget(lyricsOffsetMinusButton);
@@ -600,14 +615,14 @@ public class DiscJockeyScreen extends Screen {
 
         
         lyricsOffsetPlusButton = Button.builder(
-                        Component.literal("+"),
+                        Component.translatable("disc_jockey.lit.26b17225b6"),
                         b -> adjustLyricsOffset(+500))
                 .bounds(lx + 220, ly, 18, 18).build();
         addRenderableWidget(lyricsOffsetPlusButton);
         
         configButton = Button.builder(CONFIG, b ->
                 openConfigScreenCompat()
-        ).pos(uiLeft + 294, uiRow1Y).size(92, 20).build();
+        ).pos(10, height - 30).size(100, 20).build();
         addRenderableWidget(configButton);
         refreshSongsButton = Button.builder(
                 Component.translatable(Main.MOD_ID + ".screen.refresh_songs"),
@@ -622,13 +637,13 @@ public class DiscJockeyScreen extends Screen {
                     minecraft.gui.chatListener().handleSystemMessage(
                             Component.translatable(Main.MOD_ID + ".screen.refresh_songs.done"), false);
                 })
-                .bounds(uiLeft + 490, uiRow1Y, 92, 20)
+                .bounds(lx + 240, ly, 90, 18)
                 .tooltip(Tooltip.create(
                         Component.translatable(Main.MOD_ID + ".screen.refresh_songs.tooltip")))
                 .build();
         addRenderableWidget(refreshSongsButton);
         
-        Button exportMidiButton = Button.builder(
+        exportMidiButton = Button.builder(
                 Component.translatable("disc_jockey.screen.export_midi"),
                 btn -> {
                     SongListWidget.SongEntry entry = songListWidget.getSelected();
@@ -667,38 +682,38 @@ public class DiscJockeyScreen extends Screen {
                         );
                     }
                 }
-        ).pos(uiLeft + 196, uiRow1Y).size(92, 20).build();
+        ).pos(10, height - 55).size(100, 20).build();
         addRenderableWidget(exportMidiButton);
 
 
-        Button downloadNbsButton = Button.builder(
+        downloadNbsButton = Button.builder(
                 Component.translatable(Main.MOD_ID + ".button.download_nbs"),
                 btn -> downloadNbsFromGithub()
-        ).pos(uiLeft, uiRow1Y)
-         .size(92, 20)
+        ).pos(325, height - 30)
+         .size(100, 20)
          .tooltip(Tooltip.create(Component.translatable(Main.MOD_ID + ".button.download_nbs.tooltip")))
          .build();
         addRenderableWidget(downloadNbsButton);
         
-        Button exportWavButton = Button.builder(
+        exportWavButton = Button.builder(
                 Component.translatable(Main.MOD_ID + ".button.wav_out"),
                 btn -> {
                     SongListWidget.SongEntry entry = songListWidget.getSelected();
                     if (entry == null || entry.song == null) {
                         minecraft.gui.chatListener().handleSystemMessage(
-                                Component.literal("·"),
+                                Component.translatable("disc_jockey.lit.176848afab"),
                                 false
                         );
                         return;
                     }
                     final Song song = entry.song;
-                    btn.active = false;   
+                    btn.active = false; djWavBusy263 = true;   
                     new Thread(() -> {
                         try {
                             NbsToWavExporter.exportSong(song);   // → config/disc_jockey/wav/<名>.wav
                             minecraft.execute(() ->
                                     minecraft.gui.chatListener().handleSystemMessage(
-                                            Component.literal("O.K."),
+                                            Component.translatable("disc_jockey.lit.fee4b4a9c4"),
                                             false
                                     )
                             );
@@ -706,18 +721,18 @@ public class DiscJockeyScreen extends Screen {
                             Main.LOGGER.error("WAV export failed", ex);
                             minecraft.execute(() ->
                                     minecraft.gui.chatListener().handleSystemMessage(
-                                            Component.literal("Try again"),
+                                            Component.translatable("disc_jockey.lit.f915a95e60"),
                                             false
                                     )
                             );
                         } finally {
-                            minecraft.execute(() -> btn.active = true);  
+                            minecraft.execute(() -> djWavBusy263 = false);  
                         }
                     }, "DJ-WAV-Export").start();
                 }
-        ).pos(uiLeft + 98, uiRow1Y).size(92, 20).build();
+        ).pos(115, height - 55).size(100, 20).build();
         addRenderableWidget(exportWavButton);
-        Button editButton = Button.builder(
+        editButton = Button.builder(
                 Component.translatable("disc_jockey.screen.edit"),
                 btn -> {
                     SongListWidget.SongEntry e = songListWidget.getSelected();
@@ -728,7 +743,7 @@ public class DiscJockeyScreen extends Screen {
                     Main.setScreenCompatStatic(minecraft,
                             new NoteBlockEditScreen(DiscJockeyScreen.this, e.song));
                 }
-        ).pos(uiLeft, 12).size(60, 20).build();   // 左上角
+        ).pos(10, 5).size(60, 20).build();   // ← 左上角，位置不变
         addRenderableWidget(editButton);
         
         CycleButton.Builder<SpectrumRendererManager.Style> styleBuilder =
@@ -739,7 +754,7 @@ public class DiscJockeyScreen extends Screen {
         this.spectrumStyleButton = styleBuilder
                 .withValues(SpectrumRendererManager.Style.values())
                 .create(
-                        uiLeft + 392, uiRow1Y, 92, 20,
+                        220, height - 30, 100, 20,
                         Component.translatable(Main.MOD_ID + ".screen.spectrum_style"),
                         (btn, st) -> SpectrumRendererManager.setStyle(st)
                 );
@@ -749,7 +764,7 @@ public class DiscJockeyScreen extends Screen {
         globalPlayButton = Button.builder(
                 Component.translatable(Main.MOD_ID + ".screen.global_play"),
                 b -> toggleGlobalPlay()
-        ).pos(uiTopRightX, 12).size(84, 20)
+        ).pos(width - 440, 5).size(100, 20)
          .tooltip(Tooltip.create(
                  Component.translatable(Main.MOD_ID + ".screen.global_play.tooltip")))
          .build();
@@ -763,7 +778,7 @@ public class DiscJockeyScreen extends Screen {
                 .displayOnlyValue()
                 .withValues(TRANSPOSE_VALUES)
                 .create(
-                        uiTopRightX + 90, 12, 84, 20,
+                        width - 330, 5, 100, 20,
                         Component.translatable(Main.MOD_ID + ".screen.transpose"),
                         (btn, val) -> {
                             try {
@@ -790,7 +805,7 @@ public class DiscJockeyScreen extends Screen {
                 .displayOnlyValue()
                 .withValues(SPEED_VALUES)
                 .create(
-                        uiTopRightX + 180, 12, 84, 20,
+                        width - 220, 5, 100, 20,
                         Component.translatable(Main.MOD_ID + ".screen.speed"),
                         (btn, v) -> {
                             try {
@@ -804,8 +819,8 @@ public class DiscJockeyScreen extends Screen {
         addRenderableWidget(this.speedButton);
 
         
-        Button pianoButton = Button.builder(
-                Component.literal("🎹 🎶→"),
+        pianoButton = Button.builder(
+                Component.translatable("disc_jockey.lit.5bf43f5717"),
                 btn -> {
                     try {
                         PianoKeyboardScreen piano = new PianoKeyboardScreen(this);
@@ -814,8 +829,27 @@ public class DiscJockeyScreen extends Screen {
                         Main.LOGGER.error("Failed to open Piano Keyboard screen", t);
                     }
                 }
-        ).pos(uiLeft + 348, uiRow2Y).size(110, 20).build();
+        ).pos(115, height - 30).size(100, 20).build();
         addRenderableWidget(pianoButton);
+
+        
+        importMidiButton = Button.builder(
+                Component.translatable("disc_jockey.screen.import_midi"),
+                btn -> {
+                    try {
+                        Screen midi = new MidiFileSelectScreen(this);
+                        Main.setScreenCompatStatic(minecraft, midi);
+                    } catch (Throwable t) {
+                        Main.LOGGER.error("Failed to open MIDI selector screen", t);
+                        minecraft.gui.chatListener().handleSystemMessage(
+                                Component.translatable("disc_jockey.lit.8bb43f9c2d")
+                                        .append(t.getMessage()),
+                                false
+                        );
+                    }
+                }
+        ).pos(width - 110, 5).size(100, 20).build();
+        addRenderableWidget(importMidiButton);
 
         // ★ 生成投影：按当前歌曲自动排布音符盒机器，输出 .litematic
         Button schematicButton = Button.builder(
@@ -829,30 +863,12 @@ public class DiscJockeyScreen extends Screen {
                     SchematicExporter.Result r = SchematicExporter.export(minecraft, e.song);
                     minecraft.gui.chatListener().handleSystemMessage(Component.literal(r.message), false);
                 }
-        ).pos(uiLeft + 464, uiRow2Y).size(110, 20)
+        ).pos(220, height - 55).size(100, 20)
                 .tooltip(Tooltip.create(Component.literal(
                         "按这首歌需要的音色/音高自动生成 Litematica 投影\n（放到脚下后用 printer 打印，再回来播放）")))
                 .build();
         addRenderableWidget(schematicButton);
 
-        
-        Button importMidiButton = Button.builder(
-                Component.translatable("disc_jockey.screen.import_midi"),
-                btn -> {
-                    try {
-                        Screen midi = new MidiFileSelectScreen(this);
-                        Main.setScreenCompatStatic(minecraft, midi);
-                    } catch (Throwable t) {
-                        Main.LOGGER.error("Failed to open MIDI selector screen", t);
-                        minecraft.gui.chatListener().handleSystemMessage(
-                                Component.literal("§c[DiscJockey] 无法打开 MIDI 选择界面：")
-                                        .append(t.getMessage()),
-                                false
-                        );
-                    }
-                }
-        ).pos(uiTopRightX + 270, 12).size(84, 20).build();
-        addRenderableWidget(importMidiButton);
 
         
         File midiDir = new File(Main.songsFolder.getParentFile(), "midi");
@@ -863,9 +879,9 @@ public class DiscJockeyScreen extends Screen {
         }
 
         StringWidget midiPathHint = new StringWidget(
-                uiTopRightX,
-                30,
-                354,
+                width - 110,
+                27,
+                100,
                 9,
                 Component.literal(displayPath)
                         .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC),
@@ -954,45 +970,22 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    // ==================== 配置界面（Fabric 版） ====================
+    // ==================== 配置界面（NeoForge 版） ====================
 
     /**
-     * 打开配置界面 —— Fabric 版。
+     * 打开配置界面 —— NeoForge 版。
      *
-     * 为什么走反射：Fabric 侧 Main 没有 openConfigScreen(Screen)，
-     * 直接调用会「找不到符号」编译失败；Fabric 的配置界面由
-     * Cloth Config 的 AutoConfig 提供。
-     *
-     * 探测顺序（Cloth Config 优先）：
-     *   1) AutoConfig.getConfigScreen(Config, 父界面)  ← Fabric 主用
-     *   2) Main.openConfigScreen(Screen)               ← 兜底，Fabric 无此方法会自动跳过
-     *   3) Main.openConfigScreen(Minecraft, Screen)
-     *   4) Main.openConfigScreen()
+     * 探测顺序（NeoForge 原生路径优先）：
+     *   1) Main.openConfigScreen(Screen)              ← NeoForge 主用
+     *   2) Main.openConfigScreen(Minecraft, Screen)
+     *   3) Main.openConfigScreen()
+     *   4) AutoConfig.getConfigScreen(Config, 父界面)  ← 兜底，NeoForge 无此类会自动跳过
      *   5) 自建 ConfigScreen 类
      *
      * 全部走反射：某个方法 / 类在不在都不影响编译。
      */
     private void openConfigScreenCompat() {
         Class<?> screenCls = net.minecraft.client.gui.screens.Screen.class;
-
-        // 0) Fabric 原版入口：AutoConfigClient（原文件 import 的就是它）
-        if (tryAutoConfigClient(screenCls)) return;
-
-        // 4) Fabric：Cloth Config 的 AutoConfig.getConfigScreen(Class, Screen)
-        try {
-            Class<?> autoConfig = Class.forName("me.shedaniel.autoconfig.AutoConfig");
-            Class<?> cfgCls = (Main.configHolder != null)
-                    ? Main.configHolder.getConfig().getClass() : null;
-            if (cfgCls == null) cfgCls = Class.forName("semmiedev.disc_jockey.Config");
-
-            java.lang.reflect.Method gcs =
-                    autoConfig.getMethod("getConfigScreen", Class.class, screenCls);
-            Object r = gcs.invoke(null, cfgCls, this);
-            if (r instanceof net.minecraft.client.gui.screens.Screen s) {
-                openScreenSafe(s);
-                return;
-            }
-        } catch (Throwable ignored) {}
 
         // 1) NeoForge：Main.openConfigScreen(Screen)
         try {
@@ -1024,6 +1017,25 @@ public class DiscJockeyScreen extends Screen {
                 return;
             }
         } catch (Throwable ignored) {}
+
+        // 4) Fabric：Cloth Config 的 AutoConfig.getConfigScreen(Class, Screen)
+        try {
+            Class<?> autoConfig = Class.forName("me.shedaniel.autoconfig.AutoConfig");
+            Class<?> cfgCls = (Main.configHolder != null)
+                    ? Main.configHolder.getConfig().getClass() : null;
+            if (cfgCls == null) cfgCls = Class.forName("semmiedev.disc_jockey.Config");
+
+            java.lang.reflect.Method gcs =
+                    autoConfig.getMethod("getConfigScreen", Class.class, screenCls);
+            Object r = gcs.invoke(null, cfgCls, this);
+            if (r instanceof net.minecraft.client.gui.screens.Screen s) {
+                openScreenSafe(s);
+                return;
+            }
+        } catch (Throwable ignored) {}
+
+        // 4.5) Cloth Config 的 AutoConfigClient（NeoForge 无此类会自动跳过）
+        if (tryAutoConfigClient(screenCls)) return;
 
         // 5) 兜底：自己找 ConfigScreen 类（构造器接收父界面）
         for (String cn : new String[]{
@@ -1115,6 +1127,7 @@ public class DiscJockeyScreen extends Screen {
         globalPlaying = true;
         String name = (song.displayName != null) ? song.displayName : song.fileName;
         globalPlaySongName = name;
+        globalPlaySong = song;
         muteCommandFeedback();   // ★ 先关服务器命令反馈，杜绝 playsound 回显刷屏
         globalChat(2, "§a[DiscJockey] 开始全局广播：" + name + "（需要管理员权限）");
         globalChat(3, "§7[DiscJockey] 关闭菜单不会停止广播；重新打开 DJ 界面点同一按钮即可停止");
@@ -1160,10 +1173,12 @@ public class DiscJockeyScreen extends Screen {
             globalPlayThread = null;
         }
         globalPlaySongName = null;
+        globalPlaySong = null;
         resetGlobalLevels();          // ★ 停止时清空频谱，避免残留柱子
         restoreCommandFeedback();     // ★ 恢复服务器命令反馈
         globalChat(2, "§7[DiscJockey] 已停止全局广播");
     }
+
     // ---------------- 频谱驱动（全局播放专用） ----------------
 
     /**
@@ -1691,6 +1706,7 @@ public class DiscJockeyScreen extends Screen {
 
     /** 构造命令：让每个玩家在自己位置听到 */
     private static String buildPlaySound(int instrument, int noteId) {
+        String overrideSound = null; if (globalPlaySong != null) { try { Object c = globalPlaySong.customInstrumentOf(instrument); if (c != null) { java.lang.reflect.Field ff = c.getClass().getDeclaredField("file"); ff.setAccessible(true); Object v = ff.get(c); if (v instanceof String) { String s = (String) v; if (!s.isEmpty() && (s.startsWith("minecraft:") || s.indexOf(58) < 0)) overrideSound = s; } } } catch (Throwable ignored) { } }
         int i = (instrument >= 0 && instrument < NOTE_SOUND.length) ? instrument : 0;
         int k = noteId;
         while (k > 24) k -= 12;      // 八度折叠到 MC 音符盒可播区 0..24
@@ -1698,7 +1714,7 @@ public class DiscJockeyScreen extends Screen {
         float pitch = (float) Math.pow(2.0D, (k - 12) / 12.0D);
         String ps = String.format(java.util.Locale.US, "%.4f", pitch);
         String vs = String.format(java.util.Locale.US, "%.2f", GLOBAL_VOLUME);
-        return "execute as @a at @s run playsound " + NOTE_SOUND[i]
+        return "execute as @a at @s run playsound " + (overrideSound != null ? overrideSound : NOTE_SOUND[i])
                 + " master @s ~ ~ ~ " + vs + " " + ps;
     }
 
@@ -1818,16 +1834,15 @@ public class DiscJockeyScreen extends Screen {
     @Override
     public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         super.extractBackground(context, mouseX, mouseY, delta);
-        // 左侧播放器面板底板
         BlitCompat.blit(
                 context,
                 AbstractSelectionList.INWORLD_MENU_LIST_BACKGROUND,
-                uiLeft,
-                uiTop,
-                0,
-                0,
-                uiLeftW,
-                uiMainBottom - uiTop,
+                5,
+                32,
+                width / 2,
+                32 + 20 + 20 + 30 + 5 + 20 + 5,
+                this.width / 2 - 10,
+                20 + 20 + 30 + 5 + 20 + 5,
                 32,
                 32
         );
@@ -1837,27 +1852,27 @@ public class DiscJockeyScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         super.extractRenderState(context, mouseX, mouseY, delta);
 
-        context.text(font, DROP_HINT, uiLeft + 66, 18, 0x9A9A9A);
-        context.text(font, SELECT_SONG, uiRightX + 10, uiTop + 6, 0xFFFFFF);
+        context.text(font, DROP_HINT, width / 2, 5, 0xFFFFFF);
+        context.text(font, SELECT_SONG, (width / 4 * 3), 20, 0xFFFFFF);
 
         SongListWidget.SongEntry selected = songListWidget.getSelected();
         if (selected != null) {
-            int cardX = uiLeft + 10, cardY = uiTop + 54, cardW = uiLeftW - 20, cardH = 40;
+            int cardX = 10, cardY = 32, cardW = width / 2 - 20, cardH = 36;
             context.fill(cardX + 2, cardY + 2, cardX + cardW, cardY + cardH, 0x55000000);
             context.fill(cardX, cardY, cardX + cardW, cardY + cardH, 0xFF2A2A2A);
             context.fill(cardX, cardY, cardX + 4, cardY + cardH, 0xFF00FFAA);
             context.text(
                     font,
                     Component.literal("♪ " + selected.song.displayName),
-                    cardX + 10,
-                    cardY + 8,
+                    cardX + 8,
+                    cardY + 6,
                     0xFFFFFFFF
             );
             context.text(
                     font,
                     Component.literal("by " + selected.song.author),
-                    cardX + 10,
-                    cardY + 22,
+                    cardX + 8,
+                    cardY + 20,
                     0xFFAAAAAA
             );
         }
@@ -1869,21 +1884,164 @@ public class DiscJockeyScreen extends Screen {
         // 广播中：在频谱上方标一行状态，退出菜单重开也能看到
         if (globalPlaying) {
             String tip = "§6● 全局广播中" + (globalPlaySongName != null ? ("：" + globalPlaySongName) : "");
-            context.text(font, Component.literal(tip), uiLeft + 12, uiTop + 190, 0xFFFFAA00);
+            context.text(font, Component.literal(tip), 12, height - 90, 0xFFFFAA00);
         }
     }
 
-    @Override
-    public void tick() {
+    // DJ_GUI15: position-based fold. Reflection keeps this independent of
+    // per-branch widget field names and public/protected visible differences.
+    private void djSetBool263(Object w, String name, boolean on) {
+        Class<?> c = w.getClass();
+        while (c != null) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                f.setBoolean(w, on);
+                return;
+            } catch (Throwable ignored) {}
+            c = c.getSuperclass();
+        }
+    }
+
+    private int djCoord263(Object o, String getter, String field) {
+        try {
+            return (Integer) o.getClass().getMethod(getter).invoke(o);
+        } catch (Throwable ignored) {
+            try {
+                java.lang.reflect.Field f = o.getClass().getDeclaredField(field);
+                f.setAccessible(true);
+                return f.getInt(o);
+            } catch (Throwable ignored2) { return -1; }
+        }
+    }
+
+    private void djFold263() {
+        int ly = 32 + 20 + 20 + 30 + 5 + 24;
+        try {
+            java.lang.reflect.Field rf = null;
+            String[] flds = { "renderables", "children" };
+            Class<?> fc = getClass();
+            while (fc != null && rf == null) {
+                for (String n : flds) {
+                    try { rf = fc.getDeclaredField(n); break; } catch (Throwable ignored) {}
+                }
+                if (rf == null) fc = fc.getSuperclass();
+            }
+            if (rf != null) {
+                rf.setAccessible(true);
+                java.util.List<?> list = (java.util.List<?>) rf.get(this);
+                for (Object o : list) {
+                    if (o == null) continue;
+                    int x = djCoord263(o, "getX", "x");
+                    int y = djCoord263(o, "getY", "y");
+                    if (x < 0 || x > 400) continue;
+                    if (y >= ly - 2 && y <= ly + 26) djSetBool263(o, "visible", djLyricsOpen263);
+                }
+            }
+        } catch (Throwable ignored) {}
+        // DJ_GUI21: tools fold is an EXPLICIT name whitelist, never a coordinate scan.
+        String[] tools = { "importMidiButton", "exportMidiButton", "exportWavButton", "downloadNbsButton" };
+        for (String n : tools) {
+            Class<?> tc = getClass();
+            while (tc != null) {
+                try {
+                    java.lang.reflect.Field f = tc.getDeclaredField(n);
+                    f.setAccessible(true);
+                    Object w = f.get(this);
+                    if (w != null) djSetBool263(w, "visible", djToolsOpen263);
+                    break;
+                } catch (Throwable ignored) { tc = tc.getSuperclass(); }
+            }
+        }
+        if (djLyricsBtn263 != null) djLyricsBtn263.setMessage(Component.translatable(djLyricsOpen263 ? "disc_jockey.screen.lyrics.panel.open" : "disc_jockey.screen.lyrics.panel.closed"));
+        if (djToolsBtn263 != null) djToolsBtn263.setMessage(Component.translatable(djToolsOpen263 ? "disc_jockey.screen.tools.panel.open" : "disc_jockey.screen.tools.panel.closed"));
+    }
+    private void djBool263(String n, String prop, boolean v) {
+        Class<?> c = getClass();
+        while (c != null) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(n);
+                f.setAccessible(true);
+                Object w = f.get(this);
+                if (w != null) djSetBool263(w, prop, v);
+                return;
+            } catch (Throwable ignored) {}
+            c = c.getSuperclass();
+        }
+    }
+
+    private Object djSel263() {
+        try {
+            Class<?> c = songListWidget.getClass();
+            while (c != null) {
+                for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                    if (m.getName().equals("getSelected") && m.getParameterCount() == 0) {
+                        m.setAccessible(true);
+                        return m.invoke(songListWidget);
+                    }
+                }
+                c = c.getSuperclass();
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private void djRefresh263() {
+        boolean has = djSel263() != null;
+        String[] need = { "playButton", "previewButton", "editButton",
+                          "exportMidiButton", "globalPlayButton" };
+        for (String n : need) djBool263(n, "active", has);
+        djBool263("exportWavButton", "active", has && !djWavBusy263);
+    }
+
+    private void djHeal263() {
+        try {
+            Object sel = djSel263();
+            if (sel != null) {
+                for (Song s : SongLoader.SONGS) {
+                    if (s != null && s.entry != null && s.entry != sel) s.entry.selected = false;
+                }
+                return;
+            }
+            Object flagged = null;
+            int n = 0;
+            for (Song s : SongLoader.SONGS) {
+                if (s != null && s.entry != null && s.entry.selected) { flagged = s.entry; n = n + 1; }
+            }
+            if (n == 1 && flagged != null) {
+                Class<?> c = songListWidget.getClass();
+                while (c != null) {
+                    for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                        if (m.getName().equals("setSelected") && m.getParameterCount() == 1) {
+                            try { m.setAccessible(true); m.invoke(songListWidget, flagged); }
+                            catch (Throwable ignored) {}
+                            return;
+                        }
+                    }
+                    c = c.getSuperclass();
+                }
+            }
+            if (n > 1) {
+                for (Song s : SongLoader.SONGS) {
+                    if (s != null && s.entry != null) s.entry.selected = false;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }    public void tick() {
+        djFold263();
+        djRefresh263();
+        djHeal263();
         super.tick();
         refreshOffsetDisplay();
         songState.setMessage(getPlaybackStateText());
         timeBar.update();
-        playPauseButton.setValue(Main.SONG_PLAYER.running);
+        Song djPv2 = Main.PREVIEWER.getInstance().getSong();
+        boolean djPv2Live = djPv2 != null && songNoteCount(djPv2) > 0;
+        playPauseButton.setValue(djPv2Live ? (Main.PREVIEWER.running && !Main.PREVIEWER.paused) : Main.SONG_PLAYER.running);
         Song song = null;
         if (Main.SONG_PLAYER.running) {
             song = Main.SONG_PLAYER.getSong();
-        } else if (Main.PREVIEWER.isRunning()) {
+        } else if (Main.PREVIEWER.isRunning() || Main.PREVIEWER.paused) {
             song = Main.PREVIEWER.getInstance().getSong();
         }
         songTitle.setMessage(
@@ -1907,7 +2065,7 @@ public class DiscJockeyScreen extends Screen {
 
         // ★ 不能只看 running：全局播放会把它置 true 以打开频谱闸门，
         //   必须同时判断 song != null，才算"真的在预览"。
-        boolean previewActive = Main.PREVIEWER.running
+        boolean previewActive = (Main.PREVIEWER.running || Main.PREVIEWER.paused)
                 && songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0
                 && !globalPlaying;
         previewButton.setMessage(previewActive ? PREVIEW_STOP : PREVIEW);
@@ -1969,8 +2127,8 @@ public class DiscJockeyScreen extends Screen {
                 screenWidth,
                 screenHeight,
                 levels,
-                uiLeft + 12,
-                uiMainBottom - 130
+                15,
+                screenHeight - 75
         );
     }
 
@@ -1994,12 +2152,12 @@ public class DiscJockeyScreen extends Screen {
 
     // ==================== 右键打开歌曲详情 ====================
     //
-    // 26.3 真实签名（javap 实测）：
-    //   GuiEventListener.mouseClicked(MouseButtonEvent, boolean)  ← default 方法
+    // 原实现叫 mouseButtonPressed(double, double, int)，而 26.3 真实签名是
+    //   GuiEventListener.mouseClicked(MouseButtonEvent, boolean)  ← default 方法（javap 实测）
     //   MouseButtonEvent.button() / x() / y()
-    // 当年那个 bug 的处理器叫 mouseButtonPressed(double,double,int)，
-    // 该名字在 26.3 不存在 → 它根本不是覆写，只是个被别处调用的普通方法，
-    // 加上没有按键判断，才表现为「点啥都弹详情」。现在按真实签名重写并加判断。
+    // 那个名字在 26.3 根本不存在 → 它从来不是覆写，只是个被别处调用的普通方法，
+    // 加上没有按键判断，才表现为「点啥都弹详情」（问题 2/3/4 根因）。
+    // 现在按真实签名重写，并加三重判断：只响应右键 / 只拦列表矩形 / 其余交回 super。
 
     /** 右键按钮值：优先读 MouseButtonInfo 的常量，读不到按 3（GLFW 右键） */
     private static final int MOUSE_RIGHT = resolveRightButton();
@@ -2022,10 +2180,10 @@ public class DiscJockeyScreen extends Screen {
     /** 鼠标是否落在歌曲列表矩形内（坐标与 init() 里的构造保持一致） */
     private boolean overSongList(double mx, double my) {
         if (songListWidget == null) return false;
-        int lx = uiRightX;
-        int ly = uiTop;
-        int lw = uiRightW;
-        int lh = uiMainBottom - 20 - 8 - uiTop;
+        int lx = width / 2;
+        int ly = 32;
+        int lw = width / 2 - 10;
+        int lh = height - 64 - 32;
         return mx >= lx && mx < lx + lw && my >= ly && my < ly + lh;
     }
 
@@ -2051,6 +2209,28 @@ public class DiscJockeyScreen extends Screen {
         return songListWidget.getSelected();
     }
 
+    /**
+     * 打开详情页（构造器签名兼容：优先双参 (Screen, Song)，回退单参 (Song)）。
+     * 用反射是为了让 26.3 / 26.4 两份 SongDetailScreen 都能直接编译通过。
+     */
+    private void openSongDetail(SongListWidget.SongEntry e) {
+        Song s = e.song;
+        if (s == null) return;
+        try {
+            java.lang.reflect.Constructor<?> ctor =
+                    SongDetailScreen.class.getConstructor(Screen.class, Song.class);
+            Object scr = ctor.newInstance(this, s);
+            Main.setScreenCompatStatic(minecraft, (Screen) scr);
+            return;
+        } catch (Throwable ignored) {}
+        try {
+            java.lang.reflect.Constructor<?> ctor =
+                    SongDetailScreen.class.getConstructor(Song.class);
+            Object scr = ctor.newInstance(s);
+            Main.setScreenCompatStatic(minecraft, (Screen) scr);
+        } catch (Throwable ignored) {}
+    }
+
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
         // 只有「右键 + 鼠标在歌曲列表上」才处理，其余一律交回 super。
@@ -2059,7 +2239,7 @@ public class DiscJockeyScreen extends Screen {
         if (event.button() == MOUSE_RIGHT && overSongList(event.x(), event.y())) {
             SongListWidget.SongEntry e = entryAt(event.x(), event.y());
             if (e != null && e.song != null) {
-                Main.setScreenCompatStatic(minecraft, new SongDetailScreen(e.song));
+                openSongDetail(e);
                 return true;
             }
         }
