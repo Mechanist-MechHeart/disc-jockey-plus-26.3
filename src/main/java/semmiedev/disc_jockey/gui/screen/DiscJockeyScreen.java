@@ -865,7 +865,7 @@ public class DiscJockeyScreen extends Screen {
                 }
         ).pos(220, height - 55).size(100, 20)
                 .tooltip(Tooltip.create(Component.literal(
-                        "按这首歌需要的音色/音高自动生成多层 Litematica 投影\n（音符盒向空中叠层，底层对齐地面后用 printer 打印）")))
+                        "按这首歌需要的音色/音高自动生成 Litematica 投影\n（优先铺成单层地面舞台，全部可见；放不下时才加空中层）")))
                 .build();
         addRenderableWidget(schematicButton);
 
