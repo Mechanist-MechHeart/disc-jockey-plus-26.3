@@ -4,22 +4,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.NoteBlock;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,13 +30,32 @@ import java.util.Set;
 /**
  * 按当前歌曲生成 Litematica 投影（.litematic）：
  *  - 找出歌曲需要的全部 (音色, 音高) 组合
- *  - 在你伸手可及的范围内自动排布音符盒（每个音符盒正下方放对应音色方块）
- *  - 位置按离你由近到远分配，机器尽量紧凑；避免上下相邻冲突、避开身体所在格子
+ *  - 在玩家伸手可及的范围内把音符盒排成「多层立体舞台」：
+ *      每层都是音符盒在上、对应音色方块紧贴正下方；
+ *      音符盒正上方必须留空（原版规则：只有上方是空气，音符盒才会响），
+ *      所以相邻层高差 3 格（音色方块 / 音符盒 / 空气）；
+ *      底层（地面层）贴着地面，往上逐层叠进空中，位置按离玩家由近到远分配
+ *  - 会掉落的音色方块（沙子等重力方块）只放在最底层，避免打印时悬空掉下来
+ *  - 玩家身体所在的柱子和一条 1 格宽的出口通道留空，避免打印后被方块封住
  *  - 输出到 .minecraft/schematics/dj_<歌名>.litematic
  *
- * 用法：Litematica 加载该投影 → 放置到脚下 → litematica-printer 一键打印 → 回到 DJP 播放。
+ * 用法：Litematica 加载该投影 → 放置到脚下（底层贴地）→ litematica-printer 一键打印 → 回到 DJP 播放。
  */
 public final class SchematicExporter {
+
+    /**
+     * 三种可选的纵向排布（音符盒层相对玩家脚底的 Y 偏移）。
+     * 同一列里相邻层相差 3：音色方块在音符盒正下方，音符盒正上方留一格空气。
+     * 三种相位分别让底层音色方块落在脚底、脚底下 1 格、脚底下 2 格处，
+     * 生成时会自动挑选与当前地面/空位最匹配、能放最多音符盒的一种。
+     */
+    private static final int[][] NOTE_LAYER_PHASES = {
+            {-2, 1, 4},
+            {-3, 0, 3},
+            {-1, 2, 5},
+    };
+    /** 水平扫描半径，实际位置还会再按手长过滤 */
+    private static final int SCAN_RADIUS = 6;
 
     /** 每条 音色方块：Block → 该音色 */
     private static final HashMap<Block, NoteBlockInstrument> BLOCK_TO_INSTRUMENT = new HashMap<>();
@@ -87,40 +104,65 @@ public final class SchematicExporter {
         double reach = Math.min(player.blockInteractionRange(), 4.5D) - 0.15D;
         double reachSq = reach * reach;
 
-        // ---------- 1. 平面舞台：脚下 1 格 = 音符盒层，再下一格 = 音色方块层 ----------
-        // 全部方块都在同一层、都在脚下，从上方一眼看清，不存在"藏在里面够不到"的问题。
-        final int planeY = feet.getY() - 1;
-        List<BlockPos> candidates = new ArrayList<>();
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int dz = -6; dz <= 6; dz++) {
-                BlockPos pos = new BlockPos(feet.getX() + dx, planeY, feet.getZ() + dz);
-                if (new AABB(pos).distanceToSqr(eye) >= reachSq) continue;    // 手长内
-                if (!level.getBlockState(pos).isAir()) continue;              // 要能放音符盒
-                if (!level.getBlockState(pos.below()).isAir()) continue;      // 正下方要空（放音色方块）
-                candidates.add(pos);
-            }
-        }
-        candidates.sort(Comparator.comparingDouble(p -> new AABB(p).distanceToSqr(eye)));
+        // 重力音色方块（沙子等）的数量，用于挑选能让它们全部落在实心地面上的排布
+        int gravityCount = 0;
+        for (Note n : notes) if (isGravityNote(n)) gravityCount++;
 
-        if (candidates.isEmpty()) {
+        // ---------- 1. 候选位置：挑一种能放最多音符盒的纵向排布（相位） ----------
+        // 每个候选点需要：在交互距离内、音符盒格/音色方块格/音符盒上方一格都是空气、不压到玩家身体。
+        PhaseLayout layout = null;
+        for (int[] phase : NOTE_LAYER_PHASES) {
+            PhaseLayout candidate = buildLayout(level, eye, feet, reachSq, phase);
+            if (candidate.candidates.isEmpty()) continue;
+            if (layout == null || isBetterLayout(candidate, layout, gravityCount)) layout = candidate;
+        }
+        if (layout == null) {
             return new Result(false,
-                    "§c[Disc Jockey] 脚下两层没有空位：请站在 1×1 的柱子顶上，或把地面挖掉两层后再生成"
-                            + "（音符盒需要正下方一格放音色方块）", null);
+                    "§c[Disc Jockey] 附近没有空位放音符盒：请站到空旷处（周围和头顶上方需要是空气），"
+                            + "或先把脚下挖掉几层再生成", null);
         }
 
-        // ---------- 2. 分配位置（同一层平台，不存在上下相邻问题） ----------
+        // ---------- 2. 分配位置 ----------
+        // 候选位置之间天然不会重叠（同一列相邻层差 3 格），所以只需要保证一个位置不被重复使用。
+        // 顺序：重力音色方块（沙子等，必须占地面层）→ 其它音色。
+        List<Note> ordered = new ArrayList<>();
+        for (Note n : notes) if (isGravityNote(n)) ordered.add(n);
+        for (Note n : notes) if (!isGravityNote(n)) ordered.add(n);
+
         List<Placed> placed = new ArrayList<>();
         Set<BlockPos> used = new HashSet<>();
         int skipped = 0;
 
-        for (Note note : notes) {
+        for (Note note : ordered) {
             BlockPos chosen = null;
-            for (BlockPos c : candidates) {
-                if (used.contains(c)) continue;
-                chosen = c;
-                break;
+            if (isGravityNote(note)) {
+                // 先挑地面层里有实体方块支撑的位置，再退而求其次（例如悬空生成时）
+                for (Candidate c : layout.candidates) {
+                    if (c.ground && c.supported && !used.contains(c.pos)) {
+                        chosen = c.pos;
+                        break;
+                    }
+                }
+                if (chosen == null) {
+                    for (Candidate c : layout.candidates) {
+                        if (c.ground && !used.contains(c.pos)) {
+                            chosen = c.pos;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (Candidate c : layout.candidates) {
+                    if (!used.contains(c.pos)) {
+                        chosen = c.pos;
+                        break;
+                    }
+                }
             }
-            if (chosen == null) { skipped++; continue; }
+            if (chosen == null) {
+                skipped++;
+                continue;
+            }
             used.add(chosen);
             placed.add(new Placed(chosen, note));
         }
@@ -143,9 +185,9 @@ public final class SchematicExporter {
             writeLitematic(out, placed, song, feet.getX(), feet.getY(), feet.getZ());
 
             String msg = "§a[Disc Jockey] 投影已生成：§f" + out.getFileName()
-                    + " §7(" + placed.size() + " 个音符盒"
+                    + " §7(" + placed.size() + " 个音符盒，多层立体舞台"
                     + (skipped > 0 ? "，§e还有 " + skipped + " 个音符放不下" : "")
-                    + ") §7→ Litematica 加载后放到脚下，再用 printer 打印";
+                    + ") §7→ Litematica 加载后把底层对齐地面，再用 printer 打印";
             return new Result(true, msg, out);
         } catch (Throwable t) {
             Main.LOGGER.error("[DJP] 生成投影失败", t);
@@ -173,10 +215,97 @@ public final class SchematicExporter {
         return result;
     }
 
-    /** 玩家身体两格、以及"身体格正上方"都不能放音符盒（音色方块会卡在身体里） */
+    /** 该音符盒的音色方块是否会掉落（沙子、沙砾、混凝土粉末、铁砧、龙蛋……） */
+    private static boolean isGravityNote(Note note) {
+        Block instrumentBlock = Note.INSTRUMENT_BLOCKS.get(note.instrument());
+        return instrumentBlock != null && instrumentBlock instanceof FallingBlock;
+    }
+
+    /**
+     * 枚举一种纵向排布（相位）下所有可用的音符盒位置。
+     * 候选点互相独立：同一列相邻层差 3 格，占用的方块/留空不会重叠。
+     */
+    private static PhaseLayout buildLayout(ClientLevel level, Vec3 eye, BlockPos feet,
+                                           double reachSq, int[] phase) {
+        List<Candidate> candidates = new ArrayList<>();
+        for (int dx = -SCAN_RADIUS; dx <= SCAN_RADIUS; dx++) {
+            for (int dz = -SCAN_RADIUS; dz <= SCAN_RADIUS; dz++) {
+                // 留一条 1 格宽的出口通道（+X 方向），避免打印后玩家被封在方块里
+                if (dz == 0 && dx > 0) continue;
+                for (int offset : phase) {
+                    BlockPos pos = new BlockPos(feet.getX() + dx, feet.getY() + offset, feet.getZ() + dz);
+                    if (isBlockedCell(pos, feet)) continue;
+                    double distSq = new AABB(pos).distanceToSqr(eye);
+                    if (distSq >= reachSq) continue;
+                    if (!level.getBlockState(pos).isAir()) continue;            // 音符盒本身
+                    if (!level.getBlockState(pos.below()).isAir()) continue;    // 正下方放音色方块
+                    if (!level.getBlockState(pos.above()).isAir()) continue;    // 上方必须是空气，音符盒才会响
+                    candidates.add(new Candidate(pos, distSq));
+                }
+            }
+        }
+        if (candidates.isEmpty()) return new PhaseLayout(candidates, Integer.MAX_VALUE, 0);
+
+        // 地面层 = 该排布里可用的最低音色方块层
+        int groundY = Integer.MAX_VALUE;
+        for (Candidate c : candidates) groundY = Math.min(groundY, c.pos.below().getY());
+
+        int supportedGroundCount = 0;
+        for (Candidate c : candidates) {
+            if (c.pos.below().getY() != groundY) continue;
+            c.ground = true;
+            BlockPos supportPos = c.pos.below(2);
+            // 音色方块下面有实心方块支撑，重力方块放上去才不会掉
+            if (level.getBlockState(supportPos).isFaceSturdy(level, supportPos, Direction.UP)) {
+                c.supported = true;
+                supportedGroundCount++;
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(c -> c.distSq));
+        return new PhaseLayout(candidates, groundY, supportedGroundCount);
+    }
+
+    /** 选排布：优先保证重力方块能全部落在地面层有支撑的位置，其次选空位更多的 */
+    private static boolean isBetterLayout(PhaseLayout a, PhaseLayout b, int gravityCount) {
+        if (gravityCount > 0) {
+            boolean aEnough = a.supportedGroundCount >= gravityCount;
+            boolean bEnough = b.supportedGroundCount >= gravityCount;
+            if (aEnough != bEnough) return aEnough;
+            if (!aEnough && a.supportedGroundCount != b.supportedGroundCount) {
+                return a.supportedGroundCount > b.supportedGroundCount;
+            }
+        }
+        return a.candidates.size() > b.candidates.size();
+    }
+
+    /** 玩家身体两格、以及“身体格正下方”都不能放音符盒（音色方块会卡在身体/脚下） */
     private static boolean isBlockedCell(BlockPos pos, BlockPos feet) {
         return pos.equals(feet) || pos.equals(feet.above())
                 || pos.below().equals(feet) || pos.below().equals(feet.above());
+    }
+
+    private static final class PhaseLayout {
+        final List<Candidate> candidates;
+        final int groundY;
+        final int supportedGroundCount;
+
+        PhaseLayout(List<Candidate> candidates, int groundY, int supportedGroundCount) {
+            this.candidates = candidates;
+            this.groundY = groundY;
+            this.supportedGroundCount = supportedGroundCount;
+        }
+    }
+
+    private static final class Candidate {
+        final BlockPos pos;
+        final double distSq;
+        boolean ground;
+        boolean supported;
+
+        Candidate(BlockPos pos, double distSq) {
+            this.pos = pos;
+            this.distSq = distSq;
+        }
     }
 
     private static final class Placed {
@@ -247,8 +376,9 @@ public final class SchematicExporter {
         meta.putString("Name", "DJ: " + (song.displayName == null ? "song" : song.displayName));
         meta.putString("Author", "Disc Jockey Plus");
         meta.putString("Description",
-                "由 Disc Jockey Plus 生成：平面音符盒舞台。音符盒全部铺在脚下同一层，"
-                        + "正下方放好对应音色方块；从上方一眼看清、伸手可及。站在舞台中间演奏即可。");
+                "由 Disc Jockey Plus 生成：多层音符盒舞台。音符盒逐层向空中叠放，"
+                        + "每个音符盒正下方放好对应音色方块；沙子等重力类音色方块全部放在最底层（地面层）。"
+                        + "站在舞台中间演奏即可。");
         meta.putInt("RegionCount", 1);
         meta.putInt("TotalVolume", volume);
         meta.putInt("TotalBlocks", totalBlocks);

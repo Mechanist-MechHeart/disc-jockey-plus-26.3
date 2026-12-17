@@ -27,7 +27,8 @@
 
 | 版本 | 状态 | 说明 |
 |---|---|---|
-| **2.10.1** | ✅ **推荐使用** | 同步上游 2.10.1（歌曲保存 / NBS 编辑器 / 自定义音色保存等修复）；GUI 采用作者新版布局，**导入 MIDI 路径提示在按钮正下方**；保留生成投影 |
+| **2.10.2** | ✅ **推荐使用** | 多层立体投影：音符盒向空中叠层（平地上最多约 **132 个**，脚下挖开几层可到 **181 个**）；沙子等重力音色方块固定在底层（地面层）；平地上可直接生成，不用再挖地/搭柱子 |
+| 2.10.1 | ✅ 可用 | 同步上游 2.10.1（歌曲保存 / NBS 编辑器 / 自定义音色保存等修复）；GUI 采用作者新版布局，**导入 MIDI 路径提示在按钮正下方**；保留生成投影 |
 | 2.9.4 | ✅ 可用 | 平面舞台投影 + **移除了非原版物品**（纯净原版体验） |
 | 2.9.3 | ⚠️ 旧版 | 平面舞台投影（但含非原版的「唱片机投影器」物品） |
 | 2.9.2 | ❌ **已废弃**（Release 已删除） | 3D 球壳投影布局有问题，很多音符盒被挡住/够不到，请勿使用 |
@@ -77,17 +78,22 @@
 
 > ⚠️ 早期 2.9.2 的 3D 球壳投影布局已废弃（很多方块够不到），详见 [DEPRECATED-2.9.2.md](DEPRECATED-2.9.2.md)。
 
-现在可以直接让模组**按当前歌曲自动生成 Litematica 投影**，而且**全部音符盒铺成一层大平面舞台**：
-你站在中间，所有音符盒都在脚下同一层、一眼看清、伸手可及（不会有藏在里面够不到的）。
+现在可以直接让模组**按当前歌曲自动生成 Litematica 投影**，而且音符盒排成**多层立体舞台**：
+底层音色方块贴着地面，往上每 3 格叠一层（音色方块 / 音符盒 / 留空一格），
+因为原版音符盒**正上方必须是空气才会响**；所有音符盒都在伸手可及的范围内。
+数量上限从原来单层的约 64 个提升到**平地上约 132 个**（把脚下挖开 1～3 层还能再多一层，最多 **181 个**）。
 
 1. 在歌单里选一首歌 → 点底部 **「生成投影」**（或输入 `/discjockey schematic [歌名]`）
-2. 模组算出这首歌需要的全部 **音色 + 音高** 组合，铺成平面（每个音符盒**正下方**放对应音色方块），
+2. 模组算出这首歌需要的全部 **音色 + 音高** 组合，排成多层（每个音符盒**正下方**放对应音色方块），
    输出 `schematics/dj_<歌名>.litematic`
-3. 打开 Litematica 加载这个投影，把**橙色原点角块对齐到你脚下那格**
-4. 用 **litematica-printer** 一键打印 → 站在舞台中间 → 回 DJP 点播放
+3. **沙子等会掉落的音色方块（军鼓用的沙子）只会放在最底层——地面层**，打印时不会悬空掉下来
+4. 打开 Litematica 加载这个投影，把**橙色原点角块对齐到你脚下那格**
+5. 用 **litematica-printer** 一键打印 → 站在舞台中间 → 回 DJP 点播放
 
-**⚠️ 生成前准备空地**：音符盒需要脚下两格都是空的（脚下 1 格放音符盒，再下 1 格放音色方块）。
-最方便的做法是**站在一根 1×1 的柱子顶上生成**（周围脚下两格都是空气），或者把地面挖掉两层。
+**生成条件**：站在平地上就能直接生成（周围和头顶附近需要是空气，**不用再挖地或搭柱子**）。
+玩家自己所在的一列、以及 **+X 方向的 1 格宽通道**会留空，打印完可以从通道直接走出去。
+把脚下挖开几层后底层会自动下沉，多出一整层位置；想放更多音符盒就站到更空旷/挖开的地方再生成。
+如果在空中生成，打印时请让投影**最底层贴住实体方块**（重力音色方块需要支撑）。
 
 如果空位不够，聊天栏会提示还有多少音符放不下（换个更空旷的位置再生成即可）。
 
@@ -128,7 +134,7 @@
 
 1. 安装 **Fabric Loader**（≥ 0.19.5）与 **Fabric API**
 2. 安装 **Cloth Config**（必需），可选装 **ModMenu**（配置入口）、**PianoLib**（钢琴采样）
-3. 把 `disc_jockey_plus-2.10.1.jar` 丢进 `mods/`
+3. 把 `disc_jockey_plus-2.10.2.jar` 丢进 `mods/`
 4. 进游戏按 `J` 打开界面，选歌 → 播放
 5. 首次启动会生成 `config/disc_jockey/`，把 `.nbs` 歌曲放进去（或用界面里的「下载 NBS」）
 
@@ -146,7 +152,7 @@
 
 ```bash
 ./gradlew build
-# 产物：build/libs/disc_jockey_plus-2.10.1.jar
+# 产物：build/libs/disc_jockey_plus-2.10.2.jar
 ```
 
 > ⚠️ `gradle.properties` 里的 `org.gradle.java.home` 指向 JDK 25 的安装路径，**请按你自己机器修改**（或删掉该行、用 `JAVA_HOME`）。
@@ -174,9 +180,12 @@
 - 现在模组**不新增任何物品**，只使用原版音符盒/方块，纯净原版体验
 
 ### 3. 新增「生成投影」（`SchematicExporter`，v2.9.3+）
-- 新增 `SchematicExporter`：解析当前歌曲的 (音色, 音高) 组合，**铺成一层平面舞台**
-  （音符盒全部在同一层、正下方放对应音色方块，玩家站在中间；手长 4.5 格内、全部可见可点），
-  导出 Litematica `.litematic`
+- 新增 `SchematicExporter`：解析当前歌曲的 (音色, 音高) 组合，生成 Litematica `.litematic`
+- **v2.10.2 起改为多层立体舞台**：底层音色方块贴地，往上每 3 格叠一层
+  （音色方块 / 音符盒 / 留空一格，音符盒上方必须是空气才会响），
+  同一首曲子能放下更多音符盒（平地约 132 个，挖开脚下几层最多 181 个，旧版单层约 64 个）
+- 沙子等重力音色方块固定放在**最底层（地面层）**，打印时不会悬空掉落
+- 玩家所在列与 +X 方向 1 格宽通道留空，打印完可直接走出
 - 界面新增按钮 **「生成投影」**；指令新增 `/discjockey schematic [歌名]`
 - 投影原点对齐到"玩家脚下那格"，把橙色角块放到脚下即可用 printer 一键打印
 
@@ -201,7 +210,7 @@
 This fork is a rebuild of [SQL-MC/DJP-2.x](https://github.com/SQL-MC/DJP-2.x) that:
 1. fixes the hardcoded JDK path and the local PianoLib jar dependency (it is only used via reflection at runtime),
 2. **syncs upstream 2.10.1** (song-save fix, NBS editor fixes, custom-tone save fix, redstone-track export, new GUI),
-3. **adds schematic export** (`SchematicExporter` / `/discjockey schematic`): builds the note-block machine a song needs (instrument blocks under each note block, correct pitches) within vanilla reach, ready to print with litematica-printer.
+3. **adds schematic export** (`SchematicExporter` / `/discjockey schematic`): builds a **multi-storey** note-block stage a song needs (instrument blocks under each note block, correct pitches, note blocks stacked into the air within vanilla reach, gravity instrument blocks kept on the bottom layer), ready to print with litematica-printer.
 
 Requirements: Fabric Loader ≥ 0.19.5, Fabric API, Cloth Config; optional: ModMenu, PianoLib.
 Build with **JDK 25** and Gradle 9.8.x (Loom non-remap variant). Licensed MIT.
