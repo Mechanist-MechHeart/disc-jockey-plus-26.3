@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class Tuner {
@@ -173,18 +174,37 @@ public class Tuner {
                 getNotes(note.instrument()).put(note.note(), null);
                 continue;
             }
-            BlockPos bestBlockPos = null;
-            int bestBlockTuningSteps = Integer.MAX_VALUE;
+            // 优先选“离玩家还有 0.5 格余量”的音符盒：密堆叠舞台边缘的音符盒几乎贴着交互上限，
+            // 先消耗近处的，远处的留到实在不够用时再选。
+            double comfortable = Math.max(0.0D, player.blockInteractionRange() + 1.0D - 0.5D);
+            double comfortableSq = comfortable * comfortable;
+            BlockPos bestSafe = null;
+            int bestSafeSteps = Integer.MAX_VALUE;
+            double bestSafeDist = Double.MAX_VALUE;
+            BlockPos bestAny = null;
+            int bestAnySteps = Integer.MAX_VALUE;
+            double bestAnyDist = Double.MAX_VALUE;
+            int wantedNote = note.note();
             for (BlockPos blockPos : availableBlocks) {
-                int wantedNote = note.note();
                 int currentNote = client.level.getBlockState(blockPos).getValue(BlockStateProperties.NOTE);
                 int tuningSteps = wantedNote >= currentNote ? wantedNote - currentNote : (25 - currentNote) + wantedNote;
-
-                if (tuningSteps < bestBlockTuningSteps) {
-                    bestBlockPos = blockPos;
-                    bestBlockTuningSteps = tuningSteps;
+                double distSq = new AABB(blockPos).distanceToSqr(playerEyePos);
+                if (distSq < comfortableSq) {
+                    if (tuningSteps < bestSafeSteps
+                            || (tuningSteps == bestSafeSteps && distSq < bestSafeDist)) {
+                        bestSafe = blockPos;
+                        bestSafeSteps = tuningSteps;
+                        bestSafeDist = distSq;
+                    }
+                }
+                if (tuningSteps < bestAnySteps
+                        || (tuningSteps == bestAnySteps && distSq < bestAnyDist)) {
+                    bestAny = blockPos;
+                    bestAnySteps = tuningSteps;
+                    bestAnyDist = distSq;
                 }
             }
+            BlockPos bestBlockPos = bestSafe != null ? bestSafe : bestAny;
 
             if (bestBlockPos != null) {
                 capturedNotes.add(note);

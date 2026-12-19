@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -225,6 +227,54 @@ public final class SchematicExporter {
         } catch (Throwable t) {
             Main.LOGGER.error("[DJP] 生成投影失败", t);
             return new Result(false, "§c[Disc Jockey] 生成投影失败：" + t.getMessage(), null);
+        }
+    }
+
+    /** 内置的密堆叠音乐台模板：MI_KA_SA_ 的 Notebot 音乐台 2.0 布局（388 个音符盒） */
+    private static final String DENSE_TEMPLATE_RESOURCE = "/assets/disc_jockey/dense_stage.litematic";
+
+    /**
+     * 生成内置的「密堆叠音乐台」投影。
+     * 模板原点已经设在中央踏板（也就是玩家演奏时站的那一格），
+     * 所以生成时玩家脚下那一格就是原点，整座舞台向下 5 格、向上 6 格展开。
+     */
+    public static Result exportDenseStage(Minecraft client) {
+        try {
+            Path dir = client.gameDirectory.toPath().resolve("schematics");
+            Files.createDirectories(dir);
+            Path out = dir.resolve("dj_密堆叠音乐台.litematic");
+            try (InputStream in = SchematicExporter.class.getResourceAsStream(DENSE_TEMPLATE_RESOURCE)) {
+                if (in == null) {
+                    return new Result(false, "§c[Disc Jockey] 找不到内置的密堆叠投影模板", null);
+                }
+                Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            String warn = "";
+            if (client.player != null && client.level != null) {
+                BlockPos feet = client.player.blockPosition();
+                // 最底层离原点 5 格，再下面是支撑它的地面层。
+                int[][] bottomOffsets = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}};
+                boolean grounded = true;
+                for (int[] o : bottomOffsets) {
+                    BlockPos support = feet.offset(o[0], -6, o[1]);
+                    if (!client.level.getBlockState(support).isFaceSturdy(client.level, support, Direction.UP)) {
+                        grounded = false;
+                        break;
+                    }
+                }
+                if (!grounded) {
+                    warn = " §e注意：当前高度投影底层下面不是实心地面，建议飞到离地 5 格高处再生成";
+                }
+            }
+
+            String msg = "§a[Disc Jockey] 密堆叠投影已生成：§f" + out.getFileName()
+                    + " §7(388 个音符盒 · MI_KA_SA_ 的 Notebot 音乐台 2.0 布局)"
+                    + " §7→ 飞到离地 5 格高处、原点对齐脚下，打印后站到中央踏板上" + warn;
+            return new Result(true, msg, out);
+        } catch (Throwable t) {
+            Main.LOGGER.error("[DJP] 生成密堆叠投影失败", t);
+            return new Result(false, "§c[Disc Jockey] 生成密堆叠投影失败：" + t.getMessage(), null);
         }
     }
 

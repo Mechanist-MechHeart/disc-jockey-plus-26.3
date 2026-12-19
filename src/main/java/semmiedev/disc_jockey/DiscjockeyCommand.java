@@ -298,6 +298,15 @@ public class DiscjockeyCommand {
                                             ctx.getSource().sendFeedback(Component.literal(r.message));
                                             return r.ok ? 1 : 0;
                                         })
+                                        .then(literal("dense")
+                                                .executes(ctx -> {
+                                                    if (isLoading(ctx)) return 0;
+                                                    SchematicExporter.Result r = SchematicExporter.exportDenseStage(
+                                                            net.minecraft.client.Minecraft.getInstance());
+                                                    ctx.getSource().sendFeedback(Component.literal(r.message));
+                                                    return r.ok ? 1 : 0;
+                                                })
+                                        )
                                         .then(argument("song", StringArgumentType.greedyString())
                                                 .suggests((ctx, builder) -> suggest(SongLoader.SONG_SUGGESTIONS, builder))
                                                 .executes(ctx -> {

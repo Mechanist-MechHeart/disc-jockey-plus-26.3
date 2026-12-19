@@ -869,6 +869,19 @@ public class DiscJockeyScreen extends Screen {
                 .build();
         addRenderableWidget(schematicButton);
 
+        Button denseSchematicButton = Button.builder(
+                Component.literal("生成密堆"),
+                btn -> {
+                    SchematicExporter.Result r = SchematicExporter.exportDenseStage(minecraft);
+                    minecraft.gui.chatListener().handleSystemMessage(Component.literal(r.message), false);
+                }
+        ).pos(325, height - 55).size(100, 20)
+                .tooltip(Tooltip.create(Component.literal(
+                        "生成 MI_KA_SA_ 的 Notebot 音乐台 2.0 密堆叠布局（388 个音符盒）\n"
+                                + "飞到离地 5 格高处、原点对齐脚下生成；打印后站到中央踏板上")))
+                .build();
+        addRenderableWidget(denseSchematicButton);
+
 
         
         File midiDir = new File(Main.songsFolder.getParentFile(), "midi");

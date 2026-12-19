@@ -33,7 +33,13 @@ public class Util {
         }
 
         if (Main.config.expectedServerVersion == Config.ExpectedServerVersion.All) {
-            double blockInteractRange = blockInteractionRange(player) + 1.0D;   
+            // 单机（26.3 内置服务端）只做 AABB 距离判定；
+            // 旧的“方块中心 ≤ 6”检查只在老服务端才需要。
+            if (net.minecraft.client.Minecraft.getInstance().hasSingleplayerServer()) {
+                double blockInteractRange = blockInteractionRange(player) + 1.0D;
+                return (new AABB(blockPos)).distanceToSqr(eyePos) < blockInteractRange * blockInteractRange;
+            }
+            double blockInteractRange = blockInteractionRange(player) + 1.0D;
             return (eyePos.distanceToSqr(Vec3.atCenterOf((Vec3i) blockPos)) <= 36.0D
                     && (new AABB(blockPos)).distanceToSqr(eyePos) < blockInteractRange * blockInteractRange);
         }
